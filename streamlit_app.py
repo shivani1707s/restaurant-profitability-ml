@@ -1,0 +1,544 @@
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+import plotly.express as px
+import streamlit as st
+
+
+# --------------------------------------------------
+# 1. APP CONFIGURATION
+# --------------------------------------------------
+
+st.set_page_config(
+    page_title="Restaurant Profitability Analytics",
+    page_icon="🍽️",
+    layout="wide"
+)
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+
+DATA_PATH = PROJECT_ROOT / "data" / "SkyCity Auckland Restaurants & Bars.csv"
+MODEL_PATH = PROJECT_ROOT / "models" / "restaurant_profit_model.joblib"
+
+
+# --------------------------------------------------
+# 2. LOAD DATA
+# --------------------------------------------------
+
+@st.cache_data
+def load_data():
+    data = pd.read_csv(DATA_PATH)
+
+    aliases = {
+        "InStoreOrdersCount": "InStoreOrders",
+        "UberEatsOrdersCount": "UberEatsOrders",
+        "DoorDashOrdersCount": "DoorDashOrders",
+        "SelfDeliveryOrdersCount": "SelfDeliveryOrders",
+        "DeliveryCostOrder": "DeliveryCostPerOrder"
+    }
+
+    for old, new in aliases.items():
+        if old in data.columns and new not in data.columns:
+            data.rename(columns={old: new}, inplace=True)
+
+    return data
+
+
+@st.cache_resource
+def load_model():
+    if not MODEL_PATH.exists():
+        return None, None, None
+
+    saved = joblib.load(MODEL_PATH)
+
+    if isinstance(saved, dict) and "model" in saved:
+        return (
+            saved["model"],
+            saved.get("model_name", "Trained model"),
+            saved.get("features")
+        )
+
+    return saved, "Trained model", None
+
+
+if not DATA_PATH.exists():
+    st.error(f"Dataset not found: {DATA_PATH}")
+    st.stop()
+
+df = load_data()
+
+model, model_name, saved_features = load_model()
+
+
+# --------------------------------------------------
+# 3. COLUMN DEFINITIONS
+# --------------------------------------------------
+
+channel_columns = {
+    "In-Store": {
+        "revenue": "InStoreRevenue",
+        "profit": "InStoreNetProfit",
+        "orders": "InStoreOrders"
+    },
+    "Uber Eats": {
+        "revenue": "UberEatsRevenue",
+        "profit": "UberEatsNetProfit",
+        "orders": "UberEatsOrders"
+    },
+    "DoorDash": {
+        "revenue": "DoorDashRevenue",
+        "profit": "DoorDashNetProfit",
+        "orders": "DoorDashOrders"
+    },
+    "Self-Delivery": {
+        "revenue": "SelfDeliveryRevenue",
+        "profit": "SelfDeliveryNetProfit",
+        "orders": "SelfDeliveryOrders"
+    }
+}
+
+profit_columns = [
+    "InStoreNetProfit",
+    "UberEatsNetProfit",
+    "DoorDashNetProfit",
+    "SelfDeliveryNetProfit"
+]
+
+revenue_columns = [
+    "InStoreRevenue",
+    "UberEatsRevenue",
+    "DoorDashRevenue",
+    "SelfDeliveryRevenue"
+]
+
+required = profit_columns + revenue_columns
+
+missing = [col for col in required if col not in df.columns]
+
+if missing:
+    st.error(f"Required dataset columns are missing: {missing}")
+    st.stop()
+
+
+# --------------------------------------------------
+# 4. DERIVED METRICS
+# --------------------------------------------------
+
+df["TotalRevenue"] = df[revenue_columns].sum(axis=1)
+df["TotalNetProfit"] = df[profit_columns].sum(axis=1)
+
+df["ProfitMargin"] = np.where(
+    df["TotalRevenue"] != 0,
+    df["TotalNetProfit"] / df["TotalRevenue"] * 100,
+    0
+)
+
+
+# --------------------------------------------------
+# 5. SIDEBAR FILTERS
+# --------------------------------------------------
+
+st.sidebar.title("Dashboard Filters")
+
+filtered_df = df.copy()
+
+for column in ["CuisineType", "Segment", "Subregion"]:
+    if column in filtered_df.columns:
+        options = sorted(
+            filtered_df[column].dropna().astype(str).unique()
+        )
+
+        selected = st.sidebar.multiselect(
+            f"Select {column}",
+            options=options,
+            default=options
+        )
+
+        filtered_df = filtered_df[
+            filtered_df[column].astype(str).isin(selected)
+        ]
+
+if "RestaurantName" in filtered_df.columns:
+    restaurant_options = sorted(
+        filtered_df["RestaurantName"].dropna().astype(str).unique()
+    )
+
+    selected_restaurants = st.sidebar.multiselect(
+        "Select Restaurants",
+        options=restaurant_options,
+        default=restaurant_options
+    )
+
+    filtered_df = filtered_df[
+        filtered_df["RestaurantName"].astype(str).isin(
+            selected_restaurants
+        )
+    ]
+
+if filtered_df.empty:
+    st.warning("No restaurants match your selected filters.")
+    st.stop()
+
+
+# --------------------------------------------------
+# 6. DASHBOARD HEADER
+# --------------------------------------------------
+
+st.title("🍽️ Restaurant Profitability Analytics")
+
+st.markdown(
+    "### Cost Structure and Channel-Wise Profitability Analysis"
+)
+
+st.caption(
+    "Analyze restaurant revenue, costs, profit and channel performance."
+)
+
+
+# --------------------------------------------------
+# 7. KPI CARDS
+# --------------------------------------------------
+
+total_restaurants = (
+    filtered_df["RestaurantID"].nunique()
+    if "RestaurantID" in filtered_df.columns
+    else len(filtered_df)
+)
+
+total_revenue = filtered_df["TotalRevenue"].sum()
+total_profit = filtered_df["TotalNetProfit"].sum()
+
+overall_margin = (
+    total_profit / total_revenue * 100
+    if total_revenue != 0 else 0
+)
+
+c1, c2, c3, c4 = st.columns(4)
+
+c1.metric("Restaurants", f"{total_restaurants:,}")
+c2.metric("Total Revenue", f"${total_revenue:,.2f}")
+c3.metric("Total Net Profit", f"${total_profit:,.2f}")
+c4.metric("Profit Margin", f"{overall_margin:.2f}%")
+
+
+st.divider()
+
+
+# --------------------------------------------------
+# 8. CHANNEL-WISE ANALYSIS
+# --------------------------------------------------
+
+st.subheader("Channel-Wise Profitability")
+
+channel_data = []
+
+for channel, columns in channel_columns.items():
+
+    revenue = filtered_df[columns["revenue"]].sum()
+    profit = filtered_df[columns["profit"]].sum()
+
+    orders = (
+        filtered_df[columns["orders"]].sum()
+        if columns["orders"] in filtered_df.columns
+        else 0
+    )
+
+    margin = profit / revenue * 100 if revenue else 0
+
+    channel_data.append({
+        "Channel": channel,
+        "Revenue": revenue,
+        "Net Profit": profit,
+        "Orders": orders,
+        "Profit Margin (%)": margin
+    })
+
+channel_df = pd.DataFrame(channel_data)
+
+left, right = st.columns(2)
+
+with left:
+    fig = px.bar(
+        channel_df,
+        x="Channel",
+        y="Revenue",
+        title="Revenue by Sales Channel",
+        text_auto=".2s"
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+with right:
+    fig = px.bar(
+        channel_df,
+        x="Channel",
+        y="Net Profit",
+        title="Net Profit by Sales Channel",
+        text_auto=".2s"
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+st.dataframe(
+    channel_df.style.format({
+        "Revenue": "${:,.2f}",
+        "Net Profit": "${:,.2f}",
+        "Orders": "{:,.0f}",
+        "Profit Margin (%)": "{:.2f}%"
+    }),
+    use_container_width=True
+)
+
+
+# --------------------------------------------------
+# 9. REVENUE DISTRIBUTION
+# --------------------------------------------------
+
+st.subheader("Revenue Distribution by Channel")
+
+fig = px.pie(
+    channel_df,
+    names="Channel",
+    values="Revenue",
+    hole=0.45
+)
+
+st.plotly_chart(fig, use_container_width=True)
+
+
+# --------------------------------------------------
+# 10. CUISINE ANALYSIS
+# --------------------------------------------------
+
+if "CuisineType" in filtered_df.columns:
+
+    st.subheader("Cuisine-Wise Profitability")
+
+    cuisine_df = (
+        filtered_df.groupby("CuisineType", as_index=False)
+        .agg(
+            Revenue=("TotalRevenue", "sum"),
+            NetProfit=("TotalNetProfit", "sum")
+        )
+    )
+
+    cuisine_df["ProfitMargin"] = np.where(
+        cuisine_df["Revenue"] != 0,
+        cuisine_df["NetProfit"] / cuisine_df["Revenue"] * 100,
+        0
+    )
+
+    fig = px.bar(
+        cuisine_df,
+        x="CuisineType",
+        y="NetProfit",
+        color="ProfitMargin",
+        title="Net Profit by Cuisine",
+        labels={"ProfitMargin": "Profit Margin (%)"}
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+
+# --------------------------------------------------
+# 11. TOP RESTAURANTS
+# --------------------------------------------------
+
+st.subheader("Top Performing Restaurants")
+
+if "RestaurantName" in filtered_df.columns:
+
+    top_restaurants = (
+        filtered_df.groupby("RestaurantName", as_index=False)
+        .agg(
+            Revenue=("TotalRevenue", "sum"),
+            NetProfit=("TotalNetProfit", "sum")
+        )
+        .sort_values("NetProfit", ascending=False)
+        .head(10)
+    )
+
+    fig = px.bar(
+        top_restaurants,
+        x="NetProfit",
+        y="RestaurantName",
+        orientation="h",
+        title="Top 10 Restaurants by Net Profit"
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+
+# --------------------------------------------------
+# 12. CHANNEL RECOMMENDATION
+# --------------------------------------------------
+
+st.subheader("Channel Performance Insights")
+
+best_channel = channel_df.loc[
+    channel_df["Profit Margin (%)"].idxmax()
+]
+
+worst_channel = channel_df.loc[
+    channel_df["Profit Margin (%)"].idxmin()
+]
+
+st.write(
+    f"**Highest profit-margin channel:** {best_channel['Channel']} "
+    f"({best_channel['Profit Margin (%)']:.2f}%)"
+)
+
+st.write(
+    f"**Lowest profit-margin channel:** {worst_channel['Channel']} "
+    f"({worst_channel['Profit Margin (%)']:.2f}%)"
+)
+
+st.caption(
+    "These are descriptive comparisons of the selected data, not "
+    "automatic proof that a channel should be expanded or discontinued. "
+    "Consider order volume, capacity and operational constraints too."
+)
+
+
+# --------------------------------------------------
+# 13. ML PROFIT PREDICTION
+# --------------------------------------------------
+
+st.divider()
+
+st.subheader("🤖 Machine Learning Profit Prediction")
+
+if model is None:
+
+    st.warning(
+        "Trained model not found. Run the model training and evaluation "
+        "notebooks first."
+    )
+
+else:
+
+    st.write(f"Loaded model: **{model_name}**")
+
+    categorical_features = [
+        "CuisineType",
+        "Segment",
+        "Subregion"
+    ]
+
+    numeric_features = [
+        "GrowthFactor",
+        "AOV",
+        "MonthlyOrders",
+        "InStoreOrders",
+        "UberEatsOrders",
+        "DoorDashOrders",
+        "SelfDeliveryOrders",
+        "COGSRate",
+        "OPEXRate",
+        "CommissionRate",
+        "DeliveryRadiusKM",
+        "DeliveryCostPerOrder"
+    ]
+
+    expected_features = (
+        list(saved_features)
+        if saved_features
+        else categorical_features + numeric_features
+    )
+
+    available_features = [
+        col for col in expected_features if col in df.columns
+    ]
+
+    missing_features = [
+        col for col in expected_features if col not in df.columns
+    ]
+
+    if missing_features:
+
+        st.error(
+            f"Model input columns are missing from the dataset: "
+            f"{missing_features}"
+        )
+
+    else:
+
+        st.write(
+            "Choose restaurant characteristics to estimate total net "
+            "profit using the trained model."
+        )
+
+        with st.form("prediction_form"):
+
+            input_values = {}
+
+            for feature in expected_features:
+
+                if feature in categorical_features:
+
+                    choices = sorted(
+                        df[feature].dropna().astype(str).unique()
+                    )
+
+                    input_values[feature] = st.selectbox(
+                        feature,
+                        choices
+                    )
+
+                else:
+
+                    default_value = float(
+                        pd.to_numeric(
+                            df[feature], errors="coerce"
+                        ).median()
+                    )
+
+                    input_values[feature] = st.number_input(
+                        feature,
+                        value=default_value
+                    )
+
+            submitted = st.form_submit_button(
+                "Predict Total Net Profit"
+            )
+
+        if submitted:
+
+            sample = pd.DataFrame(
+                [input_values],
+                columns=expected_features
+            )
+
+            prediction = float(model.predict(sample)[0])
+
+            st.success(
+                f"Estimated Total Net Profit: ${prediction:,.2f}"
+            )
+
+            st.caption(
+                "This is a model-based estimate using the supplied "
+                "dataset's patterns, not a guaranteed future profit."
+            )
+
+
+# --------------------------------------------------
+# 14. DOWNLOAD FILTERED DATA
+# --------------------------------------------------
+
+st.divider()
+
+st.subheader("Download Analysis")
+
+csv_data = filtered_df.to_csv(index=False).encode("utf-8")
+
+st.download_button(
+    label="Download Filtered Restaurant Data",
+    data=csv_data,
+    file_name="restaurant_profitability_analysis.csv",
+    mime="text/csv"
+)
+
+st.caption("Restaurant Profitability ML Project | Analytics Dashboard")
+            
