@@ -5,6 +5,10 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+from src.channel_optimization import (
+    calculate_channel_profitability,
+    simulate_commission_reduction
+)
 
 
 # --------------------------------------------------
@@ -539,6 +543,103 @@ st.download_button(
     file_name="restaurant_profitability_analysis.csv",
     mime="text/csv"
 )
+
+
+# ==========================================
+# CHANNEL OPTIMIZATION & WHAT-IF ANALYSIS
+# ==========================================
+
+st.header("Channel Optimization & What-If Analysis")
+
+channel_results = calculate_channel_profitability(df)
+
+if not channel_results.empty:
+
+    st.subheader("Channel-wise Profitability")
+
+    st.dataframe(
+        channel_results.style.format({
+            "Revenue": "{:,.2f}",
+            "Net Profit": "{:,.2f}",
+            "Profit Margin (%)": "{:.2f}%"
+        }),
+        use_container_width=True
+    )
+
+    st.subheader("Commission Reduction Simulator")
+
+    selected_channel = st.selectbox(
+        "Select delivery channel",
+        ["Uber Eats", "DoorDash"]
+    )
+
+    reduction_percentage = st.slider(
+        "Reduce commission by (%)",
+        min_value=0,
+        max_value=50,
+        value=10,
+        step=5
+    )
+
+    revenue_columns = {
+        "Uber Eats": "UberEatsRevenue",
+        "DoorDash": "DoorDashRevenue"
+    }
+
+    commission_columns = {
+        "Uber Eats": "UberEatsCommissionRate",
+        "DoorDash": "DoorDashCommissionRate"
+    }
+
+    revenue_col = revenue_columns[selected_channel]
+    commission_col = commission_columns[selected_channel]
+
+    if revenue_col in df.columns and commission_col in df.columns:
+
+        total_revenue = df[revenue_col].sum()
+
+        # Assumes the rate is stored as a decimal (e.g. 0.25).
+        average_commission_rate = df[commission_col].mean()
+
+        simulation = simulate_commission_reduction(
+            revenue=total_revenue,
+            commission_rate=average_commission_rate,
+            reduction_percentage=reduction_percentage
+        )
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Current Commission",
+            f"${simulation['Current Commission']:,.2f}"
+        )
+
+        col2.metric(
+            "New Commission",
+            f"${simulation['New Commission']:,.2f}"
+        )
+
+        col3.metric(
+            "Estimated Additional Profit",
+            f"${simulation['Additional Profit']:,.2f}"
+        )
+
+        st.info(
+            f"Reducing {selected_channel} commission by "
+            f"{reduction_percentage}% could increase estimated "
+            f"profit by ${simulation['Additional Profit']:,.2f}."
+        )
+
+    else:
+        st.warning(
+            "Revenue or commission-rate columns are missing. "
+            "Check the dataset column names."
+        )
+
+else:
+    st.warning("No channel profitability data available.")
+
+
 
 st.caption("Restaurant Profitability ML Project | Analytics Dashboard")
             

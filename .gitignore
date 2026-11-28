@@ -16,12 +16,12 @@ __pycache__/
 
 # ML models
 models/*.pkl
-models/*.joblib
+#models/*.joblib
 models/*.h5
 models/*.keras
 
 # Dataset
-data/*.csv
+#data/*.csv
 
 # Generated outputs
 outputs/
