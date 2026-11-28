@@ -549,6 +549,8 @@ st.download_button(
 # CHANNEL OPTIMIZATION & WHAT-IF ANALYSIS
 # ==========================================
 
+st.divider()
+
 st.header("Channel Optimization & What-If Analysis")
 
 channel_results = calculate_channel_profitability(df)
@@ -566,6 +568,7 @@ if not channel_results.empty:
         use_container_width=True
     )
 
+    
     st.subheader("Commission Reduction Simulator")
 
     selected_channel = st.selectbox(
@@ -586,60 +589,57 @@ if not channel_results.empty:
         "DoorDash": "DoorDashRevenue"
     }
 
-    commission_columns = {
-        "Uber Eats": "UberEatsCommissionRate",
-        "DoorDash": "DoorDashCommissionRate"
-    }
-
     revenue_col = revenue_columns[selected_channel]
-    commission_col = commission_columns[selected_channel]
+    commission_col = "CommissionRate"
 
     if revenue_col in df.columns and commission_col in df.columns:
 
-        total_revenue = df[revenue_col].sum()
+        # Calculate commission using each restaurant's revenue and rate.
+        current_revenue = df[revenue_col].fillna(0).sum()
 
-        # Assumes the rate is stored as a decimal (e.g. 0.25).
-        average_commission_rate = df[commission_col].mean()
+        current_commission = (
+            df[revenue_col].fillna(0) *
+            df[commission_col].fillna(0)
+        ).sum()
 
-        simulation = simulate_commission_reduction(
-            revenue=total_revenue,
-            commission_rate=average_commission_rate,
-            reduction_percentage=reduction_percentage
+        new_commission = current_commission * (
+            1 - reduction_percentage / 100
         )
+
+        additional_profit = current_commission - new_commission
 
         col1, col2, col3 = st.columns(3)
 
         col1.metric(
             "Current Commission",
-            f"${simulation['Current Commission']:,.2f}"
+            f"${current_commission:,.2f}"
         )
 
         col2.metric(
             "New Commission",
-            f"${simulation['New Commission']:,.2f}"
+            f"${new_commission:,.2f}"
         )
 
         col3.metric(
             "Estimated Additional Profit",
-            f"${simulation['Additional Profit']:,.2f}"
+            f"${additional_profit:,.2f}"
         )
 
         st.info(
             f"Reducing {selected_channel} commission by "
-            f"{reduction_percentage}% could increase estimated "
-            f"profit by ${simulation['Additional Profit']:,.2f}."
+            f"{reduction_percentage}% could save "
+            f"${additional_profit:,.2f} in commission costs."
         )
 
     else:
-        st.warning(
-            "Revenue or commission-rate columns are missing. "
-            "Check the dataset column names."
+        st.error(
+            "Required revenue or CommissionRate column is missing."
         )
-
+        
 else:
     st.warning("No channel profitability data available.")
 
 
-
+st.divider()
 st.caption("Restaurant Profitability ML Project | Analytics Dashboard")
             
