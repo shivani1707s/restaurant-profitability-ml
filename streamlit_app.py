@@ -5,12 +5,7 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import streamlit as st
-from src.channel_optimization import (
-    calculate_channel_profitability,
-    simulate_commission_reduction
-)
-import plotly.express as px
-
+from src.channel_optimization import calculate_channel_profitability
 
 # --------------------------------------------------
 # 1. APP CONFIGURATION
@@ -554,7 +549,7 @@ st.divider()
 
 st.header("Channel Optimization & What-If Analysis")
 
-channel_results = calculate_channel_profitability(df)
+channel_results = calculate_channel_profitability(filtered_df)
 
 if not channel_results.empty:
 
@@ -649,7 +644,7 @@ else:
 st.divider()
 st.header("Channel Performance Analysis")
 
-channel_df = calculate_channel_profitability(df)
+channel_df = calculate_channel_profitability(filtered_df)
 
 if not channel_df.empty:
 
@@ -743,37 +738,54 @@ else:
     
 
 
-
 # ==========================================
 # ADVANCED WHAT-IF PROFIT SIMULATOR
 # ==========================================
 
-st.header("Advanced What-If Profit Simulator")
+scenario_required_columns = [
+    "COGSRate",
+    "OPEXRate",
+    "SD_DeliveryTotalCost"
+]
 
-st.write(
-    "Explore how changes in revenue, food costs, operating "
-    "expenses and delivery costs affect estimated restaurant profit."
-)
+missing_scenario_columns = [
+    col for col in scenario_required_columns
+    if col not in df.columns
+]
 
-col1, col2 = st.columns(2)
+if missing_scenario_columns:
+    st.warning(
+        f"What-If Simulator unavailable. Missing columns: "
+        f"{missing_scenario_columns}"
+    )
+else:
+    st.header("Advanced What-If Profit Simulator")
 
-with col1:
-    revenue_change = st.slider(
-        "Revenue Change (%)", -30, 50, 0, 5
+    st.write(   
+        "Explore how changes in revenue, food costs, operating "
+        "expenses and delivery costs affect estimated restaurant profit."
     )
 
-    cogs_change = st.slider(
-        "COGS Rate Change (%)", -30, 50, 0, 5
-    )
+    col1, col2 = st.columns(2)
 
-with col2:
-    opex_change = st.slider(
-        "OPEX Rate Change (%)", -30, 50, 0, 5
-    )
+    with col1:
+        revenue_change = st.slider(
+            "Revenue Change (%)", -30, 50, 0, 5
+        )
 
-    delivery_change = st.slider(
-        "Self-Delivery Cost Change (%)", -30, 50, 0, 5
-    )
+        cogs_change = st.slider(
+            "COGS Rate Change (%)", -30, 50, 0, 5
+        )
+
+    with col2:
+        opex_change = st.slider(
+            "OPEX Rate Change (%)", -30, 50, 0, 5
+        )
+
+        delivery_change = st.slider(
+            "Self-Delivery Cost Change (%)", -30, 50, 0, 5
+        )
+
 
 # ==========================================
 # IMPROVED PROFIT SCENARIO CALCULATION
@@ -847,6 +859,80 @@ st.caption(
     "validate cost definitions before using these results for decisions."
 )
 
+
+
+# ==========================================
+# INDIVIDUAL RESTAURANT PROFIT EXPLANATION
+# ==========================================
+
+st.divider()
+st.header("Individual Restaurant Profit Analysis")
+
+# Load the trained model bundle
+model_path = PROJECT_ROOT / "models" / "restaurant_profit_model.joblib"
+
+if model_path.exists():
+
+    model_bundle = joblib.load(model_path)
+    trained_model = model_bundle["model"]
+    feature_columns = model_bundle["features"]
+
+    # Select a restaurant
+    restaurant_options = df["RestaurantID"].astype(str).tolist()
+
+    selected_restaurant = st.selectbox(
+        "Select Restaurant",
+        restaurant_options
+    )
+
+    restaurant = df[
+        df["RestaurantID"].astype(str) == selected_restaurant
+    ].iloc[[0]]
+
+    # Prepare model input
+    X_restaurant = restaurant[feature_columns]
+
+    # Predict profit
+    predicted_profit = trained_model.predict(X_restaurant)[0]
+
+    actual_profit = restaurant[
+        [
+            "InStoreNetProfit",
+            "UberEatsNetProfit",
+            "DoorDashNetProfit",
+            "SelfDeliveryNetProfit"
+        ]
+    ].sum(axis=1).iloc[0]
+
+    difference = predicted_profit - actual_profit
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Predicted Profit",
+        f"${predicted_profit:,.2f}"
+    )
+
+    col2.metric(
+        "Actual Profit",
+        f"${actual_profit:,.2f}"
+    )
+
+    col3.metric(
+        "Prediction Difference",
+        f"${difference:,.2f}"
+    )
+
+    st.subheader("Restaurant Details")
+
+    st.write("Restaurant:", restaurant["RestaurantName"].iloc[0])
+    st.write("Cuisine:", restaurant["CuisineType"].iloc[0])
+    st.write("Segment:", restaurant["Segment"].iloc[0])
+    st.write("Monthly Orders:", int(restaurant["MonthlyOrders"].iloc[0]))
+    st.write("Average Order Value:", f"${restaurant['AOV'].iloc[0]:,.2f}")
+
+else:
+    st.warning("Trained model file not found.")
 
 
 st.divider()
