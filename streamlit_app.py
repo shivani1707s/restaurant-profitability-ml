@@ -9,6 +9,7 @@ from src.channel_optimization import (
     calculate_channel_profitability,
     simulate_commission_reduction
 )
+import plotly.express as px
 
 
 # --------------------------------------------------
@@ -639,6 +640,106 @@ if not channel_results.empty:
 else:
     st.warning("No channel profitability data available.")
 
+
+
+# ==========================================
+# CHANNEL PERFORMANCE VISUALIZATION
+# ==========================================
+
+st.divider()
+st.header("Channel Performance Analysis")
+
+channel_df = calculate_channel_profitability(df)
+
+if not channel_df.empty:
+
+    # Revenue comparison
+    st.subheader("1. Revenue by Sales Channel")
+
+    revenue_chart = px.bar(
+        channel_df,
+        x="Channel",
+        y="Revenue",
+        color="Channel",
+        title="Total Revenue by Channel",
+        text_auto=".2s"
+    )
+
+    st.plotly_chart(revenue_chart, use_container_width=True)
+
+    # Net profit comparison
+    st.subheader("2. Net Profit by Sales Channel")
+
+    profit_chart = px.bar(
+        channel_df,
+        x="Channel",
+        y="Net Profit",
+        color="Channel",
+        title="Total Net Profit by Channel",
+        text_auto=".2s"
+    )
+
+    st.plotly_chart(profit_chart, use_container_width=True)
+
+    # Profit margin comparison
+    st.subheader("3. Profit Margin Comparison")
+
+    margin_chart = px.bar(
+        channel_df,
+        x="Channel",
+        y="Profit Margin (%)",
+        color="Channel",
+        title="Profit Margin by Channel",
+        text_auto=".2f"
+    )
+
+    st.plotly_chart(margin_chart, use_container_width=True)
+
+    # Business recommendations
+    st.subheader("4. Automated Business Recommendations")
+
+    highest_profit = channel_df.loc[
+        channel_df["Net Profit"].idxmax()
+    ]
+
+    highest_margin = channel_df.loc[
+        channel_df["Profit Margin (%)"].idxmax()
+    ]
+
+    lowest_profit = channel_df.loc[
+        channel_df["Net Profit"].idxmin()
+    ]
+
+    st.success(
+        f"Highest total profit: {highest_profit['Channel']} "
+        f"(${highest_profit['Net Profit']:,.2f})"
+    )
+
+    st.info(
+        f"Highest profit margin: {highest_margin['Channel']} "
+        f"({highest_margin['Profit Margin (%)']:.2f}%)"
+    )
+
+    if lowest_profit["Net Profit"] < 0:
+        st.warning(
+            f"{lowest_profit['Channel']} is generating a loss of "
+            f"${abs(lowest_profit['Net Profit']):,.2f}. "
+            "Review its operating and variable costs."
+        )
+    else:
+        st.info(
+            f"{lowest_profit['Channel']} has the lowest total profit. "
+            "Investigate its revenue, costs and order volume."
+        )
+
+    st.caption(
+        "Recommendations are based on historical aggregated results. "
+        "Consider order volume, capacity, customer demand and operating "
+        "constraints before changing channel strategy."
+    )
+
+else:
+    st.warning("Channel data is not available for visualization.")
 
 st.divider()
 st.caption("Restaurant Profitability ML Project | Analytics Dashboard")
