@@ -740,6 +740,114 @@ if not channel_df.empty:
 
 else:
     st.warning("Channel data is not available for visualization.")
+    
+
+
+
+# ==========================================
+# ADVANCED WHAT-IF PROFIT SIMULATOR
+# ==========================================
+
+st.header("Advanced What-If Profit Simulator")
+
+st.write(
+    "Explore how changes in revenue, food costs, operating "
+    "expenses and delivery costs affect estimated restaurant profit."
+)
+
+col1, col2 = st.columns(2)
+
+with col1:
+    revenue_change = st.slider(
+        "Revenue Change (%)", -30, 50, 0, 5
+    )
+
+    cogs_change = st.slider(
+        "COGS Rate Change (%)", -30, 50, 0, 5
+    )
+
+with col2:
+    opex_change = st.slider(
+        "OPEX Rate Change (%)", -30, 50, 0, 5
+    )
+
+    delivery_change = st.slider(
+        "Self-Delivery Cost Change (%)", -30, 50, 0, 5
+    )
+
+# ==========================================
+# IMPROVED PROFIT SCENARIO CALCULATION
+# ==========================================
+
+revenue_columns = [
+    "InStoreRevenue",
+    "UberEatsRevenue",
+    "DoorDashRevenue",
+    "SelfDeliveryRevenue"
+]
+
+profit_columns = [
+    "InStoreNetProfit",
+    "UberEatsNetProfit",
+    "DoorDashNetProfit",
+    "SelfDeliveryNetProfit"
+]
+
+current_revenue = df[revenue_columns].sum().sum()
+current_profit = df[profit_columns].sum().sum()
+
+# Estimated cost bases
+current_cogs = (
+    df[revenue_columns].sum(axis=1) *
+    df["COGSRate"].fillna(0)
+).sum()
+
+current_opex = (
+    df[revenue_columns].sum(axis=1) *
+    df["OPEXRate"].fillna(0)
+).sum()
+
+current_delivery = df["SD_DeliveryTotalCost"].sum()
+
+# Scenario calculations
+new_revenue = current_revenue * (1 + revenue_change / 100)
+new_cogs = current_cogs * (1 + cogs_change / 100)
+new_opex = current_opex * (1 + opex_change / 100)
+new_delivery = current_delivery * (1 + delivery_change / 100)
+
+# Change in profit relative to reported baseline
+revenue_impact = new_revenue - current_revenue
+cogs_impact = current_cogs - new_cogs
+opex_impact = current_opex - new_opex
+delivery_impact = current_delivery - new_delivery
+
+profit_impact = (
+    revenue_impact
+    + cogs_impact
+    + opex_impact
+    + delivery_impact
+)
+
+simulated_profit = current_profit + profit_impact
+
+st.subheader("Scenario Results")
+
+c1, c2, c3 = st.columns(3)
+
+c1.metric("Current Profit", f"${current_profit:,.2f}")
+c2.metric("Simulated Profit", f"${simulated_profit:,.2f}")
+c3.metric(
+    "Profit Impact",
+    f"${profit_impact:,.2f}"
+)
+
+st.caption(
+    "Scenario estimates assume independent changes in revenue "
+    "and costs. Cost bases are estimated using the dataset rates; "
+    "validate cost definitions before using these results for decisions."
+)
+
+
 
 st.divider()
 st.caption("Restaurant Profitability ML Project | Analytics Dashboard")
