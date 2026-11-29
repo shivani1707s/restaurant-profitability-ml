@@ -23,8 +23,12 @@ models/*.keras
 # Dataset
 #data/*.csv
 
-# Generated outputs
-outputs/
+# Ignore all CSV files by default
+*.csv
+
+# Allow important project reports
+!outputs/reports/model_comparison.csv
+!outputs/reports/feature_importance.csv
 
 # Streamlit
 .streamlit/secrets.toml
